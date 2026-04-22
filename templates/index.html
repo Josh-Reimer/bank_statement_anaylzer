@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDF text extractor</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4d;
+      --text: #e6edf3;
+      --muted: #8b9cb3;
+      --accent: #3d8bfd;
+      --accent-dim: #2563c7;
+      --error: #f87171;
+      --radius: 12px;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3rem;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 1.75rem;
+    }
+    #zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    #zone:hover, #zone.dragover {
+      border-color: var(--accent);
+      background: #1e2a3d;
+    }
+    #zone strong { color: var(--accent); }
+    #zone p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9rem; }
+    input[type="file"] { display: none; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      margin-top: 1rem;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.55rem 1.1rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    button:hover { background: var(--accent-dim); }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .status {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .status.error { color: var(--error); }
+    .results {
+      margin-top: 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+    .chart-card {
+      margin-top: 1.25rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+    .chart-title {
+      margin: 0 0 0.6rem;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+    #vendorChart {
+      width: 100%;
+      height: 360px;
+      background: #121a24;
+      border-radius: 8px;
+      display: block;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 0.65rem 1rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      align-items: baseline;
+    }
+    .card-head .name { font-weight: 600; word-break: break-all; }
+    .meta { color: var(--muted); font-size: 0.8rem; }
+    .card-body { padding: 0; }
+    pre {
+      margin: 0;
+      padding: 1rem;
+      max-height: 360px;
+      overflow: auto;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, "Cascadia Code", monospace;
+      background: #121a24;
+    }
+    .err-msg {
+      padding: 1rem;
+      color: var(--error);
+      font-size: 0.9rem;
+    }
+    .tx-wrap {
+      border-top: 1px solid var(--border);
+      padding: 0.75rem 1rem 1rem;
+    }
+    .tx-title {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+    }
+    .tx-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .tx-table th, .tx-table td {
+      border-bottom: 1px solid var(--border);
+      padding: 0.35rem 0.4rem;
+      text-align: left;
+      vertical-align: top;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>PDF text extractor</h1>
+    <p class="sub">Drop PDFs here or click to choose files. Text is extracted in the browser via a local server.</p>
+
+    <div id="zone" role="button" tabindex="0" aria-label="Drop PDF files here">
+      <strong>Drop PDF files here</strong>
+      <p>or click to browse · multiple files supported</p>
+    </div>
+    <input id="file" type="file" accept=".pdf,application/pdf" multiple />
+
+    <div class="toolbar">
+      <button type="button" id="extract" disabled>Extract text</button>
+      <span class="status" id="status"></span>
+    </div>
+
+    <div class="results" id="results"></div>
+    <div class="chart-card">
+      <p class="chart-title">Top 10 vendors by spend</p>
+      <canvas id="vendorChart" width="900" height="360" aria-label="Top vendors spend chart"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const zone = document.getElementById("zone");
+    const fileInput = document.getElementById("file");
+    const extractBtn = document.getElementById("extract");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+    const vendorChart = document.getElementById("vendorChart");
+
+    let queue = [];
+
+    function setStatus(msg, isError) {
+      statusEl.textContent = msg || "";
+      statusEl.className = "status" + (isError ? " error" : "");
+    }
+
+    function syncButton() {
+      extractBtn.disabled = queue.length === 0;
+    }
+
+    function drawVendorChart(rows) {
+      const ctx = vendorChart.getContext("2d");
+      const W = vendorChart.width;
+      const H = vendorChart.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = "#121a24";
+      ctx.fillRect(0, 0, W, H);
+
+      if (!rows.length) {
+        ctx.fillStyle = "#8b9cb3";
+        ctx.font = "14px Segoe UI, sans-serif";
+        ctx.fillText("No transaction vendor data available.", 20, 30);
+        return;
+      }
+
+      const leftPad = 240;
+      const rightPad = 25;
+      const topPad = 20;
+      const bottomPad = 30;
+      const chartW = W - leftPad - rightPad;
+      const chartH = H - topPad - bottomPad;
+      const barGap = 8;
+      const barH = Math.max(12, Math.floor((chartH - (rows.length - 1) * barGap) / rows.length));
+      const maxVal = Math.max(...rows.map((r) => r.total), 1);
+
+      // axis
+      ctx.strokeStyle = "#2d3a4d";
+      ctx.beginPath();
+      ctx.moveTo(leftPad, topPad);
+      ctx.lineTo(leftPad, H - bottomPad);
+      ctx.lineTo(W - rightPad, H - bottomPad);
+      ctx.stroke();
+
+      rows.forEach((row, i) => {
+        const y = topPad + i * (barH + barGap);
+        const bw = Math.max(1, Math.round((row.total / maxVal) * chartW));
+        ctx.fillStyle = "#3d8bfd";
+        ctx.fillRect(leftPad, y, bw, barH);
+
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "12px Segoe UI, sans-serif";
+        const vendor = row.vendor.length > 34 ? row.vendor.slice(0, 34) + "…" : row.vendor;
+        ctx.fillText(vendor, 12, y + barH * 0.7);
+
+        ctx.fillStyle = "#8b9cb3";
+        ctx.fillText("$" + row.total.toFixed(2), leftPad + bw + 8, y + barH * 0.7);
+      });
+    }
+
+    zone.addEventListener("click", () => fileInput.click());
+
+    zone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    ["dragenter", "dragover", "dragleave", "drop"].forEach((ev) => {
+      zone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+    zone.addEventListener("dragenter", () => zone.classList.add("dragover"));
+    zone.addEventListener("dragleave", () => zone.classList.remove("dragover"));
+    zone.addEventListener("dragover", () => zone.classList.add("dragover"));
+    zone.addEventListener("drop", (e) => {
+      zone.classList.remove("dragover");
+      const files = Array.from(e.dataTransfer.files).filter(
+        (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
+      );
+      if (files.length === 0) {
+        setStatus("Please drop PDF files only.", true);
+        return;
+      }
+      queue = files;
+      setStatus(files.length + " file(s) ready.");
+      syncButton();
+    });
+
+    fileInput.addEventListener("change", () => {
+      const files = Array.from(fileInput.files || []);
+      queue = files;
+      setStatus(files.length ? files.length + " file(s) selected." : "");
+      syncButton();
+    });
+
+    extractBtn.addEventListener("click", async () => {
+      if (!queue.length) return;
+      setStatus("Extracting…");
+      resultsEl.innerHTML = "";
+      const fd = new FormData();
+      queue.forEach((f) => fd.append("files", f));
+
+      try {
+        const res = await fetch("/extract", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(data.error || "Request failed", true);
+          return;
+        }
+        setStatus("Done.");
+        const spendMap = new Map();
+        for (const item of data.results || []) {
+          const card = document.createElement("div");
+          card.className = "card";
+          const head = document.createElement("div");
+          head.className = "card-head";
+          if (item.ok) {
+            head.innerHTML =
+              '<span class="name"></span><span class="meta"></span>';
+            head.querySelector(".name").textContent = item.filename;
+            head.querySelector(".meta").textContent =
+              item.method +
+              " · " +
+              item.page_count +
+              " page(s)" +
+              " · " +
+              ((item.transactions || []).length) +
+              " transaction(s)";
+            const body = document.createElement("div");
+            body.className = "card-body";
+            const pre = document.createElement("pre");
+            pre.textContent = item.text || "(empty text — may be scanned/image-only PDF)";
+            body.appendChild(pre);
+            card.appendChild(head);
+            card.appendChild(body);
+            if (item.transactions && item.transactions.length) {
+              const txWrap = document.createElement("div");
+              txWrap.className = "tx-wrap";
+              const txTitle = document.createElement("p");
+              txTitle.className = "tx-title";
+              txTitle.textContent = "Pattern-matched transactions";
+              txWrap.appendChild(txTitle);
+              const table = document.createElement("table");
+              table.className = "tx-table";
+              table.innerHTML = "<thead><tr><th>Date</th><th>Merchant</th><th>Amount</th></tr></thead>";
+              const tbody = document.createElement("tbody");
+              for (const t of item.transactions.slice(0, 200)) {
+                const tr = document.createElement("tr");
+                tr.innerHTML = "<td></td><td></td><td></td>";
+                tr.children[0].textContent = t.date || "";
+                tr.children[1].textContent = t.merchant || "";
+                tr.children[2].textContent = String(t.amount ?? "");
+                tbody.appendChild(tr);
+              }
+              table.appendChild(tbody);
+              txWrap.appendChild(table);
+              card.appendChild(txWrap);
+            }
+            if (item.warnings && item.warnings.length) {
+              const w = document.createElement("div");
+              w.className = "meta";
+              w.style.padding = "0 1rem 0.75rem";
+              w.textContent = "Warnings: " + item.warnings.join("; ");
+              card.appendChild(w);
+            }
+          } else {
+            head.innerHTML = '<span class="name"></span>';
+            head.querySelector(".name").textContent = item.filename;
+            const err = document.createElement("div");
+            err.className = "err-msg";
+            err.textContent = item.error || "Unknown error";
+            card.appendChild(head);
+            card.appendChild(err);
+          }
+          resultsEl.appendChild(card);
+
+          if (item.ok && Array.isArray(item.transactions)) {
+            for (const t of item.transactions) {
+              const amount = Number(t.amount || 0);
+              if (!Number.isFinite(amount) || amount <= 0) continue;
+              const vendor = String(t.merchant || "").trim() || "(unknown)";
+              spendMap.set(vendor, (spendMap.get(vendor) || 0) + amount);
+            }
+          }
+        }
+        const rows = Array.from(spendMap.entries())
+          .map(([vendor, total]) => ({ vendor, total }))
+          .sort((a, b) => b.total - a.total)
+          .slice(0, 10);
+        drawVendorChart(rows);
+      } catch (e) {
+        setStatus(String(e.message || e), true);
+      }
+    });
+
+    drawVendorChart([]);
+  </script>
+</body>
+</html>
